@@ -103,7 +103,12 @@ namespace io.github.hatayama.UnityCliLoop.Tests.Editor.DynamicCodeToolTests
 
             Assert.That(references, Does.Contain(existingReference));
             Assert.That(references, Does.Not.Contain(missingReference));
+#if ENABLE_CORECLR
+            // CoreCLR drops the loaded runtime BCL, which would clash with the unity-4.8-api reference set.
+            Assert.That(references.Exists(path => Path.GetFileName(path) == "System.Private.CoreLib.dll"), Is.False);
+#else
             Assert.That(references.Exists(path => Path.GetFileName(path) == "mscorlib.dll"), Is.True);
+#endif
         }
 
         private string CreateFile(params string[] relativeParts)

@@ -1,4 +1,6 @@
+using System;
 using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using UnityEngine;
@@ -53,6 +55,21 @@ namespace io.github.hatayama.UnityCliLoop.Infrastructure
                 string.Empty);
         }
 
+        public EndPoint CreateUnixDomainSocketEndPoint()
+        {
+#if ENABLE_CORECLR
+            // Why reflection: the CoreCLR editor (Unity 7) compiles against the unity-4.8-api profile,
+            // which places UnixDomainSocketEndPoint in System.Core, but at runtime the type only exists
+            // in System.Net.Sockets, so `new UnixDomainSocketEndPoint(...)` throws TypeLoadException.
+            Type endPointType = Type.GetType(
+                "System.Net.Sockets.UnixDomainSocketEndPoint, System.Net.Sockets",
+                throwOnError: true);
+            return new UnlinkFreeEndPoint((EndPoint)Activator.CreateInstance(endPointType, Path));
+#else
+            return new System.Net.Sockets.UnixDomainSocketEndPoint(Path);
+#endif
+        }
+
         public string DisplayName()
         {
             return Path;
@@ -62,6 +79,39 @@ namespace io.github.hatayama.UnityCliLoop.Infrastructure
         {
             return ProjectRootCanonicalizer.Canonicalize(projectRoot);
         }
+
+#if ENABLE_CORECLR
+        /// <summary>
+        /// Hides the UnixDomainSocketEndPoint type from Socket so CoreCLR does not delete the bound path on
+        /// Dispose; Stop() alone decides whether the file at that path is trusted enough to delete.
+        /// </summary>
+        private sealed class UnlinkFreeEndPoint : EndPoint
+        {
+            private readonly EndPoint _endPoint;
+
+            public UnlinkFreeEndPoint(EndPoint endPoint)
+            {
+                _endPoint = endPoint;
+            }
+
+            public override System.Net.Sockets.AddressFamily AddressFamily => _endPoint.AddressFamily;
+
+            public override SocketAddress Serialize()
+            {
+                return _endPoint.Serialize();
+            }
+
+            public override EndPoint Create(SocketAddress socketAddress)
+            {
+                return _endPoint.Create(socketAddress);
+            }
+
+            public override string ToString()
+            {
+                return _endPoint.ToString();
+            }
+        }
+#endif
 
         private static string CreateEndpointHash(string canonicalProjectRoot)
         {

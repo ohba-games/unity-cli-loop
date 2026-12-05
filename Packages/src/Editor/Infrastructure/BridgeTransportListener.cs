@@ -85,6 +85,8 @@ namespace io.github.hatayama.UnityCliLoop.Infrastructure
     /// </summary>
     internal sealed class UnixDomainSocketBridgeTransportListener : IBridgeTransportListener
     {
+        private const int ACCEPT_POLL_INTERVAL_MICROSECONDS = 100_000;
+
         private readonly UnixEndpointSecurityPolicy _securityPolicy;
         private Socket _listener;
         private long _nextClientId;
@@ -132,7 +134,7 @@ namespace io.github.hatayama.UnityCliLoop.Infrastructure
             }
 
             _listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            _listener.Bind(new UnixDomainSocketEndPoint(Endpoint.Path));
+            _listener.Bind(Endpoint.CreateUnixDomainSocketEndPoint());
             UnixEndpointSecurityResult socketModeResult = _securityPolicy.RestrictSocket(Endpoint.Path);
             if (!socketModeResult.Success)
             {
@@ -157,6 +159,14 @@ namespace io.github.hatayama.UnityCliLoop.Infrastructure
             Socket client;
             try
             {
+                // Why poll before Accept: on CoreCLR (Unity 7) for macOS, closing a listener while
+                // another thread is blocked in accept() does not wake it, and Close spins forever,
+                // freezing Editor quit. A bounded poll keeps every blocking call short.
+                while (!listener.Poll(ACCEPT_POLL_INTERVAL_MICROSECONDS, SelectMode.SelectRead))
+                {
+                    ct.ThrowIfCancellationRequested();
+                }
+
                 client = listener.Accept();
             }
             catch (ObjectDisposedException) when (ct.IsCancellationRequested)

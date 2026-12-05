@@ -81,7 +81,7 @@ namespace io.github.hatayama.UnityCliLoop.Infrastructure
                 Task connectTask = Task.Factory.FromAsync<EndPoint>(
                     socket.BeginConnect,
                     socket.EndConnect,
-                    new UnixDomainSocketEndPoint(endpoint.Path),
+                    endpoint.CreateUnixDomainSocketEndPoint(),
                     null);
                 await WaitForConnectAsync(connectTask, socket, ct);
                 connected = true;
