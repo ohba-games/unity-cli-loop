@@ -26,6 +26,14 @@ namespace io.github.hatayama.UnityCliLoop.FirstPartyTools
             "UnityEditor.CoreModule",
         };
 
+#if ENABLE_CORECLR
+        // Why: the CoreCLR editor (Unity 7) loads runtime assemblies such as System.Private.CoreLib that
+        // define the same BCL types as the unity-4.8-api reference set, so referencing both fails with
+        // CS0518/CS0433. Dynamic code compiles against the reference set only, as Unity's own compile does.
+        private static readonly string CoreClrRuntimeDirectory =
+            Path.GetDirectoryName(typeof(object).Assembly.Location);
+#endif
+
         private static Dictionary<string, string> _cachedAssemblyLocationsByName;
         private static int _cachedAssemblyCount = -1;
 
@@ -161,6 +169,7 @@ namespace io.github.hatayama.UnityCliLoop.FirstPartyTools
                     string assemblyName = assembly.GetName().Name;
                     if (string.IsNullOrEmpty(location)
                         || !File.Exists(location)
+                        || IsCoreClrRuntimeAssembly(location)
                         || string.IsNullOrEmpty(assemblyName)
                         || assemblyLocationsByName.ContainsKey(assemblyName))
                     {
@@ -248,11 +257,11 @@ namespace io.github.hatayama.UnityCliLoop.FirstPartyTools
             switch (assemblyName)
             {
                 case "mscorlib":
-                case "netstandard":
                 case "System":
                 case "System.Core":
                 case "System.Net.Http":
                     return Path.Combine(referenceRootPath, "UnityReferenceAssemblies", "unity-4.8-api", $"{assemblyName}.dll");
+                case "netstandard":
                 case "System.Runtime":
                 case "System.Collections":
                 case "System.Threading":
@@ -269,6 +278,15 @@ namespace io.github.hatayama.UnityCliLoop.FirstPartyTools
             }
         }
 
+        private static bool IsCoreClrRuntimeAssembly(string assemblyPath)
+        {
+#if ENABLE_CORECLR
+            return string.Equals(Path.GetDirectoryName(assemblyPath), CoreClrRuntimeDirectory, StringComparison.Ordinal);
+#else
+            return false;
+#endif
+        }
+
         private static void AddExistingReferences(
             List<string> destination,
             IReadOnlyCollection<string> source)
@@ -280,7 +298,7 @@ namespace io.github.hatayama.UnityCliLoop.FirstPartyTools
 
             foreach (string reference in source)
             {
-                if (string.IsNullOrEmpty(reference) || !File.Exists(reference))
+                if (string.IsNullOrEmpty(reference) || !File.Exists(reference) || IsCoreClrRuntimeAssembly(reference))
                 {
                     continue;
                 }
